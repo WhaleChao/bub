@@ -481,3 +481,47 @@ async def test_agent_sections_and_handlers_apply_after_builtin_ones(model_provid
     assert system_prompt.endswith(f"<session>user/s1:{len(request['tools'])}</session>")
     assert system_prompt.startswith("<framework/>\n\n")
     assert statuses == ["ok"]
+
+
+@pytest.mark.asyncio
+async def test_session_id_and_cache_retention_are_forwarded_and_isolated_for_forks(
+    model_provider: ProviderService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_provider.reply_chat()
+    model_provider.reply_chat()
+    seen_options: list[dict[str, Any]] = []
+    from bub.builtin.model import BubModel
+
+    original_chat_options = BubModel.chat_options
+
+    def capture_chat_options(self: BubModel, provider: str, options: dict[str, Any]) -> dict[str, Any]:
+        merged = original_chat_options(self, provider, options)
+        seen_options.append(dict(merged))
+        return merged
+
+    monkeypatch.setattr(BubModel, "chat_options", capture_chat_options)
+
+    agent = _make_agent()
+    agent.skill_dirs = []
+    state = {"_runtime_workspace": "/tmp"}  # noqa: S108
+
+    for prompt in ("turn 1", "turn 2"):
+        stream = await agent.run_stream(session_id="user/s1", prompt=prompt, state=state)
+        _ = [event async for event in stream]
+
+    parent_tape = agent.tape(session_tape_name("user/s1", Path("/tmp")))  # noqa: S108
+    fork_stream = await agent.run_stream(
+        session_id="temp/subagent-1", prompt="subtask", state=dict(state), fork_from=parent_tape
+    )
+    _ = [event async for event in fork_stream]
+
+    await parent_tape.reset()
+    after_reset = await agent.run_stream(session_id="user/s1", prompt="turn 3", state=state)
+    _ = [event async for event in after_reset]
+
+    assert len(seen_options) == 4
+    assert all(opt["cache_retention"] == "short" for opt in seen_options)
+    assert seen_options[0]["session_id"] == seen_options[1]["session_id"]
+    assert "user/s1" not in seen_options[0]["session_id"]
+    assert seen_options[2]["session_id"] != seen_options[0]["session_id"]
+    assert seen_options[3]["session_id"] != seen_options[0]["session_id"]

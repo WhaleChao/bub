@@ -124,7 +124,12 @@ class BubModel:
     def chat_options(self, provider: str, options: Mapping[str, Any]) -> dict[str, Any]:
         """Merge this model's generation options with a call's for ``provider``."""
         merged = {**self.options, **options}
-        if provider == "anthropic":
+        merged.setdefault("cache_retention", "short")
+        if (
+            provider == "anthropic"
+            and merged.get("cache_retention") != "none"
+            and not hasattr(republic, "CacheRetention")
+        ):
             merged["extra_body"] = {"cache_control": {"type": "ephemeral"}} | merged.get("extra_body", {})
         max_tokens = options.get("max_tokens", self.max_tokens)
         merged.pop("max_tokens", None)

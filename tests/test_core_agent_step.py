@@ -348,6 +348,20 @@ async def test_anthropic_request_enables_caching_and_generation_options(
     assert events[-1].data == {"ok": True, "text": "done"}
 
 
+def test_bub_model_chat_options_cache_retention_and_republic_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from bub.builtin.model import BubModel
+
+    model = BubModel("anthropic:claude")
+    assert model.chat_options("anthropic", {})["cache_retention"] == "short"
+    assert model.chat_options("anthropic", {"cache_retention": "long"})["cache_retention"] == "long"
+    assert "extra_body" not in model.chat_options("anthropic", {"cache_retention": "none"})
+
+    monkeypatch.setattr(republic, "CacheRetention", object(), raising=False)
+    opts = model.chat_options("anthropic", {})
+    assert opts["cache_retention"] == "short"
+    assert "extra_body" not in opts
+
+
 @pytest.mark.asyncio
 async def test_session_reasoning_and_runtime_options_override_completion_defaults(
     tmp_path: Path, provider_service: ProviderService

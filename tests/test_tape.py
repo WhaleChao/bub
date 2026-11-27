@@ -198,3 +198,36 @@ def test_legacy_payloads_convert_to_republic_messages() -> None:
         ),
         republic.tool(call, '{"files": 2}'),
     ]
+
+
+@pytest.mark.asyncio
+async def test_tape_session_id_persists_across_handoff_and_rotates_on_reset() -> None:
+    store = AsyncTapeStoreAdapter(InMemoryTapeStore())
+    tape = Tape(store, default_tape_context()).scoped("test-tape")
+    await tape.ensure_bootstrap_anchor()
+
+    first = await tape.session_id()
+    assert len(first) == 32
+    assert "test-tape" not in first
+
+    await tape.handoff(name="checkpoint", state={"summary": "halfway"})
+    reopened = Tape(store, default_tape_context()).scoped("test-tape")
+    assert await reopened.session_id() == first
+
+    await tape.reset()
+    rotated = await tape.session_id()
+    assert len(rotated) == 32
+    assert rotated != first
+
+
+@pytest.mark.asyncio
+async def test_legacy_tape_without_session_id_falls_back_deterministically() -> None:
+    store = InMemoryTapeStore()
+    store.append("legacy-tape", TapeEntry.anchor("session/start", state={"owner": "human"}))
+    tape = Tape(AsyncTapeStoreAdapter(store), default_tape_context()).scoped("legacy-tape")
+
+    first = await tape.session_id()
+    second = await tape.session_id()
+    assert first == second
+    assert len(first) == 32
+    assert "legacy-tape" not in first
