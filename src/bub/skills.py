@@ -208,3 +208,16 @@ def render_skills_prompt(skills: list[SkillMetadata], expanded_skills: Collectio
         lines.append(line)
     lines.append("</available_skills>")
     return "\n".join(lines)
+
+
+def render_expanded_skills(skills: Iterable[SkillMetadata]) -> str:
+    """Render full skill bodies for skills referenced in a turn, to attach to turn input."""
+    blocks: list[str] = []
+    for skill in sorted(skills, key=lambda item: item.name.casefold()):
+        lines = [f'<skill name="{skill.name}">', f"Location: {skill.location}"]
+        body = skill.body()
+        if body:
+            lines.append(body)
+        lines.append("</skill>")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
